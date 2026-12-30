@@ -29,6 +29,14 @@ jobs:
       - run: if [ ! -d android ]; then npx cap add android; fi
       - run: npx cap sync android
 
+      - name: Generate Android icons and clean default splash
+        run: |
+          if [ -f assets/android/icon.png ] && [ ! -f assets/icon.png ]; then
+            cp assets/android/icon.png assets/icon.png
+          fi
+          npx --yes @capacitor/assets generate --android --assetPath assets
+          find android/app/src/main/res -name "splash.png" -delete
+
       - name: Build Debug APK
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleDebug
@@ -37,4 +45,3 @@ jobs:
         with:
           name: jorex-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
-
