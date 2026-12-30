@@ -10,18 +10,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
-
       - uses: android-actions/setup-android@v4
 
       - run: npm ci
@@ -29,13 +26,25 @@ jobs:
       - run: if [ ! -d android ]; then npx cap add android; fi
       - run: npx cap sync android
 
-      - name: Generate Android icons and clean default splash
+      - name: Generate icons & scrub splash references
         run: |
           if [ -f assets/android/icon.png ] && [ ! -f assets/icon.png ]; then
             cp assets/android/icon.png assets/icon.png
           fi
-          npx --yes @capacitor/assets generate --android --assetPath assets
-          find android/app/src/main/res -name "splash.png" -delete
+          if [ -f assets/icon.png ]; then
+            npx --yes @capacitor/assets generate --android --assetPath assets || true
+          fi
+          find android/app/src/main/res -iname "*splash*" -type f -delete
+          python3 - << 'PY'
+          import pathlib, re
+          root = pathlib.Path("android/app/src/main/res")
+          for p in root.rglob("*.xml"):
+              t = p.read_text(encoding="utf-8")
+              t2 = re.sub(r'<item[^>]*>[^<]*drawable/splash[^<]*</item>\s*', '', t)
+              t2 = re.sub(r'parent="Theme\.SplashScreen"', 'parent="Theme.AppCompat.DayNight.NoActionBar"', t2)
+              if t2 != t:
+                  p.write_text(t2, encoding="utf-8")
+          PY
 
       - name: Build Debug APK
         working-directory: android
