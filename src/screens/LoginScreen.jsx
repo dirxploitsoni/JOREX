@@ -21,11 +21,21 @@ import { auth, db } from '../config/firebase';
 import loginVector from '../assets/auth-login.png';
 import signupVector from '../assets/auth-signup.png';
 
+export const FULL_NAME_MIN = 2;
+export const FULL_NAME_MAX = 30;
+export const USERNAME_MIN = 3;
+export const USERNAME_MAX = 20;
+
 function normalizeUsername(raw = '') {
   return raw
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9._]/g, '');
+    .replace(/[^a-z0-9._]/g, '')
+    .slice(0, USERNAME_MAX);
+}
+
+function sanitizeFullName(raw = '') {
+  return raw.replace(/\s+/g, ' ').slice(0, FULL_NAME_MAX);
 }
 
 export default function LoginScreen({
@@ -105,16 +115,32 @@ export default function LoginScreen({
   const handleSubmit = async () => {
     setErrorMsg('');
     const trimmedEmail = email.trim().toLowerCase();
-    const trimmedName = name.trim();
+    const trimmedName = sanitizeFullName(name).trim();
     const cleanUsername = normalizeUsername(username);
 
     if (!isLogin) {
-      if (!trimmedName) {
-        setErrorMsg('Please enter your full name.');
+      if (trimmedName.length < FULL_NAME_MIN) {
+        setErrorMsg(
+          `Full name must be at least ${FULL_NAME_MIN} characters.`
+        );
         return;
       }
-      if (cleanUsername.length < 3) {
-        setErrorMsg('Username must be at least 3 characters (letters, numbers, . or _).');
+      if (trimmedName.length > FULL_NAME_MAX) {
+        setErrorMsg(
+          `Full name cannot exceed ${FULL_NAME_MAX} characters.`
+        );
+        return;
+      }
+      if (cleanUsername.length < USERNAME_MIN) {
+        setErrorMsg(
+          `Username must be at least ${USERNAME_MIN} characters (letters, numbers, . or _).`
+        );
+        return;
+      }
+      if (cleanUsername.length > USERNAME_MAX) {
+        setErrorMsg(
+          `Username cannot exceed ${USERNAME_MAX} characters.`
+        );
         return;
       }
     }
@@ -183,6 +209,7 @@ export default function LoginScreen({
                   uid,
                   name: trimmedName,
                   username: cleanUsername,
+                  tick: false,
                   createdAt: serverTimestamp()
                 },
                 { merge: true }
@@ -266,11 +293,12 @@ export default function LoginScreen({
                   <Text style={styles.label}>Full Name</Text>
                   <TextInput
                     value={name}
-                    onChangeText={setName}
+                    onChangeText={(val) => setName(sanitizeFullName(val))}
                     placeholder="Enter your full name"
                     placeholderTextColor="#9CA3AF"
                     style={styles.input}
                     autoCapitalize="words"
+                    maxLength={FULL_NAME_MAX}
                   />
                 </View>
 
@@ -284,6 +312,7 @@ export default function LoginScreen({
                     style={styles.input}
                     autoCapitalize="none"
                     autoCorrect={false}
+                    maxLength={USERNAME_MAX}
                   />
                 </View>
               </>

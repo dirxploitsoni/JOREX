@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,8 +6,10 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  Platform
+  Platform,
+  Image
 } from 'react-native';
+
 import {
   collection,
   query,
@@ -22,6 +24,14 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
+import VerifiedTick from '../components/VerifiedTick';
+
+function getInitials(label = '') {
+  const parts = label.trim().split(/\s+/);
+  if (!parts[0]) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase();
+}
 
 function MessageTicks({ status = 'sent', seenBy = [], memberIds = [], myUid }) {
   const otherMembers = (memberIds || []).filter((id) => id && id !== myUid);
@@ -76,9 +86,66 @@ export default function ChatScreen({
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const [typingUsers, setTypingUsers] = useState({});
+  const [memberProfiles, setMemberProfiles] = useState({});
   const scrollRef = useRef(null);
   const typingTimeoutRef = useRef(null);
   const isTypingRef = useRef(false);
+
+  const otherUid = useMemo(() => {
+    if (isGroup) return null;
+    return (
+      conversation?.user?.id ||
+      memberIds.find((id) => id && id !== myUid) ||
+      null
+    );
+  }, [isGroup, conversation?.user?.id, memberIds, myUid]);
+
+  const [otherUserTick, setOtherUserTick] = useState(
+    Boolean(conversation?.user?.tick)
+  );
+
+  useEffect(() => {
+    if (isGroup || !otherUid) {
+      setOtherUserTick(false);
+      return;
+    }
+
+    setOtherUserTick(Boolean(conversation?.user?.tick));
+
+    const unsubTick = onSnapshot(doc(db, 'users', otherUid), (snap) => {
+      setOtherUserTick(Boolean(snap.data()?.tick));
+    });
+
+    return () => unsubTick();
+  }, [isGroup, otherUid, conversation?.user?.tick]);
+
+  useEffect(() => {
+    if (!isGroup || !Array.isArray(memberIds) || memberIds.length === 0) {
+      setMemberProfiles({});
+      return;
+    }
+
+    const unsubs = memberIds
+      .filter(Boolean)
+      .map((uid) =>
+        onSnapshot(doc(db, 'users', uid), (snap) => {
+          if (!snap.exists()) return;
+          const data = snap.data();
+          setMemberProfiles((prev) => ({
+            ...prev,
+            [uid]: {
+              name: data.name || data.username || 'User',
+              photoURL: data.photoURL || data.photo || data.avatar || '',
+              tick: Boolean(data.tick)
+            }
+          }));
+        })
+      );
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [isGroup, memberIds]);
 
   const myDisplayName =
     conversation?.memberNames?.[myUid] ||
@@ -272,9 +339,13 @@ export default function ChatScreen({
         </TouchableOpacity>
 
         <View style={styles.headerCenter}>
-          <Text style={styles.title} numberOfLines={1}>
-            {conversation?.title || 'Chat'}
-          </Text>
+          <View style={styles.titleRow}>
+            <Text style={styles.title} numberOfLines={1}>
+              {conversation?.title || 'Chat'}
+            </Text>
+            {!isGroup && <VerifiedTick verified={otherUserTick} size={16} />}
+          </View>
+
           {typingLabel ? (
             <Text style={styles.typingHeaderText} numberOfLines={1}>
               {typingLabel}
@@ -291,18 +362,51 @@ export default function ChatScreen({
         contentContainerStyle={styles.messagesContent}
         showsVerticalScrollIndicator={false}
       >
-        {messages.map((msg) => {
+        {messages.map((msg, index) => {
           const mine = msg.senderId === myUid;
+          const prevMsg = index > 0 ? messages[index - 1] : null;
+          const showSenderHeader =
+            !mine &&
+            isGroup &&
+            (!prevMsg ||
+              prevMsg.senderId === myUid ||
+              prevMsg.senderId !== msg.senderId);
+
+          const profile = memberProfiles[msg.senderId] || {};
+          const senderDisplay =
+            msg.senderName || profile.name || 'Member';
+
           return (
             <View
               key={msg.id}
               style={[
                 styles.bubbleWrap,
-                mine ? styles.myBubbleWrap : styles.otherBubbleWrap
+                mine ? styles.myBubbleWrap : styles.otherBubbleWrap,
+                !mine && isGroup && !showSenderHeader && styles.groupedBubbleWrap
               ]}
             >
-              {!mine && isGroup && msg.senderName && (
-                <Text style={styles.senderLabel}>{msg.senderName}</Text>
+              {showSenderHeader && (
+                <View style={styles.senderRow}>
+                  {profile.photoURL ? (
+                    <Image
+                      source={{ uri: profile.photoURL }}
+                      style={styles.senderAvatarImg}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <View style={styles.senderAvatarFallback}>
+                      <Text style={styles.senderAvatarText}>
+                        {getInitials(senderDisplay)}
+                      </Text>
+                    </View>
+                  )}
+
+                  <Text style={styles.senderLabel} numberOfLines={1}>
+                    {senderDisplay}
+                  </Text>
+
+                  <VerifiedTick verified={Boolean(profile.tick)} size={13} />
+                </View>
               )}
 
               <View
@@ -398,10 +502,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginHorizontal: 8
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    maxWidth: '100%'
+  },
   title: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#111111'
+    color: '#111111',
+    flexShrink: 1
   },
   typingHeaderText: {
     fontSize: 11,
@@ -422,6 +533,9 @@ const styles = StyleSheet.create({
   bubbleWrap: {
     maxWidth: '80%'
   },
+  groupedBubbleWrap: {
+    marginTop: -6
+  },
   myBubbleWrap: {
     alignSelf: 'flex-end',
     alignItems: 'flex-end'
@@ -430,12 +544,39 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     alignItems: 'flex-start'
   },
+  senderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+    marginLeft: 2,
+    gap: 5
+  },
+  senderAvatarImg: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#E5E7EB',
+    flexShrink: 0
+  },
+  senderAvatarFallback: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#111111',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  senderAvatarText: {
+    color: '#FFFFFF',
+    fontSize: 8,
+    fontWeight: '700'
+  },
   senderLabel: {
     fontSize: 11,
     fontWeight: '600',
     color: '#52525B',
-    marginBottom: 3,
-    marginLeft: 4
+    flexShrink: 1
   },
   bubble: {
     paddingHorizontal: 14,

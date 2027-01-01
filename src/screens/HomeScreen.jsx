@@ -21,6 +21,8 @@ import {
   updateDoc,
   serverTimestamp
 } from 'firebase/firestore';
+import VerifiedTick from '../components/VerifiedTick';
+
 import { signOut } from 'firebase/auth';
 import { auth, db } from '../config/firebase';
 
@@ -152,6 +154,12 @@ export default function HomeScreen({
       return usernameMatch || nameMatch;
     });
   }, [users, searchQuery]);
+
+  const getOtherUserForThread = (thread) => {
+    if (thread.type === 'group') return null;
+    const otherId = (thread.memberIds || []).find((id) => id !== myUid);
+    return users.find((u) => u.id === otherId) || null;
+  };
 
   const getThreadDisplayTitle = (thread) => {
     if (thread.type === 'group') {
@@ -361,6 +369,7 @@ export default function HomeScreen({
           threads.map((item) => {
             const title = getThreadDisplayTitle(item);
             const isGroup = item.type === 'group';
+            const otherUser = getOtherUserForThread(item);
             const unreadCount = Number(item.unreadCounts?.[myUid] || 0);
             const hasUnread = unreadCount > 0;
 
@@ -368,7 +377,7 @@ export default function HomeScreen({
               <TouchableOpacity
                 key={item.id}
                 style={styles.chatRow}
-                onPress={() => openChatThread({ ...item, title })}
+                onPress={() => openChatThread({ ...item, title, user: otherUser })}
                 activeOpacity={0.7}
               >
                 <View style={[styles.avatar, isGroup && styles.groupAvatar]}>
@@ -384,15 +393,20 @@ export default function HomeScreen({
 
                 <View style={styles.chatMeta}>
                   <View style={styles.chatTopLine}>
-                    <Text
-                      style={[
-                        styles.chatName,
-                        hasUnread && styles.chatNameUnread
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {title}
-                    </Text>
+                    <View style={styles.chatNameRow}>
+                      <Text
+                        style={[
+                          styles.chatName,
+                          hasUnread && styles.chatNameUnread
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {title}
+                      </Text>
+                      {!isGroup && (
+                        <VerifiedTick verified={Boolean(otherUser?.tick)} size={15} />
+                      )}
+                    </View>
                     <Text
                       style={[
                         styles.chatTime,
@@ -525,9 +539,12 @@ export default function HomeScreen({
                     </Text>
                   </View>
                   <View style={styles.userInfo}>
-                    <Text style={styles.userUsername} numberOfLines={1}>
-                      @{user.username || 'user'}
-                    </Text>
+                    <View style={styles.usernameRow}>
+                      <Text style={styles.userUsername} numberOfLines={1}>
+                        @{user.username || 'user'}
+                      </Text>
+                      <VerifiedTick verified={Boolean(user.tick)} size={15} />
+                    </View>
                     <Text style={styles.userFullName} numberOfLines={1}>
                       {user.name || ''}
                     </Text>
@@ -606,9 +623,12 @@ export default function HomeScreen({
                     </Text>
                   </View>
                   <View style={styles.userInfo}>
-                    <Text style={styles.userUsername} numberOfLines={1}>
-                      @{user.username || 'user'}
-                    </Text>
+                    <View style={styles.usernameRow}>
+                      <Text style={styles.userUsername} numberOfLines={1}>
+                        @{user.username || 'user'}
+                      </Text>
+                      <VerifiedTick verified={Boolean(user.tick)} size={15} />
+                    </View>
                     <Text style={styles.userFullName} numberOfLines={1}>
                       {user.name || ''}
                     </Text>
@@ -759,12 +779,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 4
   },
+  chatNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: 8,
+    minWidth: 0
+  },
   chatName: {
     fontSize: 15,
     fontWeight: '700',
     color: '#111111',
-    flex: 1,
-    marginRight: 8
+    flexShrink: 1
   },
   chatNameUnread: {
     fontWeight: '800',
@@ -950,11 +976,16 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0
   },
+  usernameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 2
+  },
   userUsername: {
     fontSize: 15,
     fontWeight: '700',
     color: '#111111',
-    marginBottom: 2
+    flexShrink: 1
   },
   userFullName: {
     fontSize: 13,
